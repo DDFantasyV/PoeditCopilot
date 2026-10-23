@@ -1,3 +1,9 @@
+2026.10.23 Poedit Copilot v0.11.5
+* 修复了数个可能导致崩溃的bug
+* AI翻译失败时自动重试，不再将错误信息写入词条
+* Pass按钮仅在AI翻译完成后可用，点击后移除[AI]标记而不修改status
+* Pass按钮新增Ctrl+Enter快捷键
+
 2026.09.29 Poedit Copilot v0.11.4
 * 修改了应用更新逻辑
 

@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import (QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
                              QSplitter, QLabel, QHeaderView, QMessageBox, QProgressBar,
                              QProgressDialog)
 from PyQt6.QtCore import Qt, QTimer, QUrl
-from PyQt6.QtGui import QColor, QAction, QDesktopServices
+from PyQt6.QtGui import QColor, QAction, QDesktopServices, QKeySequence
 
 import api_request
 import updater
@@ -15,11 +15,6 @@ from ui_components import AboutDialog, LogWindow, LargeInputDialog, FindReplaceD
 from workers import TranslatorWorker
 from po_manager import POManager
 from search_engine import SearchEngine
-
-
-DEVELOPER_NAME = "DDF_FantasyV"
-REPO_URL = f"https://github.com/{updater.GITHUB_REPO}"
-LICENSE_FILE = "LICENSE"
 
 
 def resource_path(relative_path):
@@ -183,8 +178,18 @@ class MainWindow(QMainWindow):
         self.btn_accept = QPushButton("Pass")
         self.btn_edit = QPushButton("Edit")
         self.btn_accept.setStyleSheet("background-color: #d4f0f0;")
+        self.btn_accept.setToolTip("Accept the completed AI translation (Ctrl+Enter)")
         self.btn_accept.clicked.connect(self.action_accept)
         self.btn_edit.clicked.connect(self.action_edit)
+
+        self.pass_action = QAction("Pass", self)
+        self.pass_action.setShortcuts([
+            QKeySequence("Ctrl+Return"),
+            QKeySequence("Ctrl+Enter"),
+        ])
+        self.pass_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        self.pass_action.triggered.connect(self.action_accept)
+        self.addAction(self.pass_action)
 
         edit_group.addWidget(self.lbl_id)
         edit_group.addWidget(self.lbl_source, 1)
@@ -199,6 +204,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(main_widget)
         self.update_translation_progress()
         self.update_workflow_button_styles()
+        self.update_pass_button_state()
 
     def is_entry_translated(self, entry):
         if entry.get('status') == 'Deleted':
@@ -207,12 +213,48 @@ class MainWindow(QMainWindow):
             return any(str(value) != '' for value in entry.get('translated_plural', {}).values())
         return str(entry.get('translated_text', '')) != ''
 
+    def has_ai_marker(self, text):
+        return bool(re.search(r'(?m)^[ \t]*\[AI\]', str(text or '')))
+
+    def entry_has_ai_translation(self, entry):
+        if not entry:
+            return False
+        if entry.get('is_plural'):
+            return any(self.has_ai_marker(value) for value in entry.get('translated_plural', {}).values())
+        return self.has_ai_marker(entry.get('translated_text', ''))
+
+    def strip_ai_marker(self, text):
+        return re.sub(r'(?m)^[ \t]*\[AI\][ \t]*', '', str(text or ''))
+
+    def can_pass_entry(self, entry):
+        if not entry or entry.get('status') == 'Deleted':
+            return False
+        if not self.entry_has_ai_translation(entry):
+            return False
+        if entry.get('is_plural'):
+            return any(
+                self.strip_ai_marker(value).strip()
+                for value in entry.get('translated_plural', {}).values()
+            )
+        return bool(self.strip_ai_marker(entry.get('translated_text', '')).strip())
+
+    def update_pass_button_state(self):
+        entry = None
+        if 0 <= self.current_idx < len(self.po_manager.entries):
+            entry = self.po_manager.entries[self.current_idx]
+        can_pass = self.can_pass_entry(entry)
+        self.btn_accept.setEnabled(can_pass)
+        if hasattr(self, 'pass_action'):
+            self.pass_action.setEnabled(can_pass)
+
     def is_entry_reviewed(self, entry):
         status = entry.get('status')
         if status == 'Deleted':
             return False
         if status == 'Saved':
             return True
+        if entry.get('reviewed'):
+            return self.is_entry_translated(entry)
         if status == 'Normal':
             return self.is_entry_translated(entry)
         return False
@@ -568,7 +610,7 @@ class MainWindow(QMainWindow):
 
         return {
             "auto_check": get_bool('AutoCheck', True),
-            "interval_hours": get_int('CheckIntervalHours', updater.DEFAULT_INTERVAL_HOURS),
+            "interval_hours": get_int('CheckIntervalHours', 24),
             "last_check": config.get('Update', 'LastCheck', fallback=''),
             "skip_version": config.get('Update', 'SkipVersion', fallback=''),
         }
@@ -830,7 +872,7 @@ class MainWindow(QMainWindow):
         self.auto_apply_pending_update()
 
     def read_license_text(self):
-        path = resource_path(LICENSE_FILE)
+        path = resource_path("LICENSE")
         try:
             with open(path, 'r', encoding='utf-8') as f:
                 return f.read()
@@ -843,9 +885,9 @@ class MainWindow(QMainWindow):
             self,
             app_name="Poedit Copilot",
             version=self.app_version,
-            developer=DEVELOPER_NAME,
+            developer="DDF_FantasyV",
             icon_path=resource_path('PoeditCopilot.png'),
-            repo_url=REPO_URL,
+            repo_url=f"https://github.com/{updater.GITHUB_REPO}",
             license_name="MIT License",
             license_text=self.read_license_text(),
             on_check_update=lambda: self.check_for_updates(manual=True),
@@ -857,6 +899,7 @@ class MainWindow(QMainWindow):
         if not path: return
         try:
             count = self.po_manager.load_new_mo(path)
+            self.current_idx = -1
             self.log(f"Load NEW File Completed: {count}")
             self.refresh_ui()
             self.btn_load_new_ru.setStyleSheet("background-color: rgb(200, 255, 200);")
@@ -954,13 +997,17 @@ class MainWindow(QMainWindow):
                 trans_txt = item['translated_text']
 
             self._set_item(self.right_table, row, 1, trans_txt, color, real_idx)
-            act_txt = "TBD" if st in ['New', 'Modified'] else ""
+            if st in ['New', 'Modified']:
+                act_txt = "Passed" if self.is_entry_reviewed(item) else "TBD"
+            else:
+                act_txt = ""
             self._set_item(self.right_table, row, 2, act_txt, color, real_idx)
 
         self.left_table.setUpdatesEnabled(True)
         self.right_table.setUpdatesEnabled(True)
         self.update_translation_progress()
         self.update_workflow_button_styles()
+        self.update_pass_button_state()
 
     def _set_item(self, table, row, col, text, color, user_data):
         item = QTableWidgetItem(str(text))
@@ -979,12 +1026,27 @@ class MainWindow(QMainWindow):
         self.lbl_source.setText(f"Source: {source_show}")
 
         is_del = (entry['status'] == 'Deleted')
-        self.btn_accept.setEnabled(not is_del)
         self.btn_edit.setEnabled(not is_del)
+        self.update_pass_button_state()
 
     def action_accept(self):
-        if self.current_idx < 0: return
-        self.po_manager.entries[self.current_idx]['status'] = 'Saved'
+        if not (0 <= self.current_idx < len(self.po_manager.entries)):
+            return
+        entry = self.po_manager.entries[self.current_idx]
+        if not self.can_pass_entry(entry):
+            self.update_pass_button_state()
+            return
+
+        if entry.get('is_plural'):
+            entry['translated_plural'] = {
+                key: self.strip_ai_marker(value)
+                for key, value in entry.get('translated_plural', {}).items()
+            }
+        else:
+            entry['translated_text'] = self.strip_ai_marker(entry.get('translated_text', ''))
+        entry['reviewed'] = True
+
+        self.log(f"Passed AI translation [{entry['entry_id']}].")
         self.refresh_ui()
 
     def action_edit(self):
@@ -1023,6 +1085,7 @@ class MainWindow(QMainWindow):
             entry['translated_plural'] = text_dict
         else:
             entry['translated_text'] = text_str
+        entry['reviewed'] = not self.entry_has_ai_translation(entry)
         self.update_translation_progress()
         if not self.refresh_timer.isActive():
             self.refresh_timer.start()
@@ -1042,6 +1105,7 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, "Load Project", "", "Tmp (*.tmp)")
         if path:
             self.po_manager.load_progress(path)
+            self.current_idx = -1
             self.refresh_ui()
 
     def closeEvent(self, event):
@@ -1066,4 +1130,5 @@ class MainWindow(QMainWindow):
 
         self.update_translation_progress()
         self.update_workflow_button_styles()
+        self.update_pass_button_state()
         self.log("New Project Created. Environment cleared.")

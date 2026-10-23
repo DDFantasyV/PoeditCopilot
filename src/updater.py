@@ -8,21 +8,19 @@ import httpx
 from PyQt6.QtCore import QThread, pyqtSignal
 
 
+APP_NAME = "PoeditCopilot"
 GITHUB_REPO = "DDFantasyV/PoeditCopilot"
-LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-RELEASES_PAGE = f"https://github.com/{GITHUB_REPO}/releases/latest"
-EXE_DOWNLOAD_URL = f"https://github.com/{GITHUB_REPO}/releases/latest/download/PoeditCopilot.exe"
-CHECKSUM_DOWNLOAD_URL = f"{EXE_DOWNLOAD_URL}.sha256"
-
-APP_BASENAME = "PoeditCopilot"
-CHECK_TIMEOUT_SECONDS = 10.0
-DEFAULT_INTERVAL_HOURS = 24
-
-DOWNLOAD_TIMEOUT = httpx.Timeout(30.0, read=120.0)
-DOWNLOAD_CHUNK_SIZE = 256 * 1024
+GITHUB_RELEASES = f"https://github.com/{GITHUB_REPO}/releases/latest"
 STAGED_EXE_SUFFIX = ".new"
-UPDATE_SCRIPT_NAME = "PoeditCopilot-update.ps1"
-CANCEL_MESSAGE = "Download cancelled."
+
+
+def detect_app_version():
+    """Version of the running build: the bundled ``version`` module, else the EXE name."""
+    try:
+        from version import __version__ as version
+        return str(version)
+    except ImportError:
+        return _version_from_exe_name() or "0.0.0"
 
 
 class UpdateCheckError(Exception):
@@ -44,19 +42,6 @@ def _version_from_exe_name():
     return ""
 
 
-def _detect_version():
-    try:
-        from version import __version__ as version
-        return str(version)
-    except ImportError:
-        # Frozen builds have no importable version module, so fall back to the
-        # executable name: "PoeditCopilot-0.10.2.exe" -> "0.10.2".
-        return _version_from_exe_name() or "0.0.0"
-
-
-APP_VERSION = _detect_version()
-
-
 def _pick_asset_url(assets, suffix):
     for asset in assets or []:
         name = str(asset.get("name") or "")
@@ -72,7 +57,7 @@ class UpdateInfo:
     def __init__(self, current_version, latest_version, release_url, published_at="", notes="", assets=None):
         self.current_version = current_version
         self.latest_version = latest_version
-        self.release_url = release_url or RELEASES_PAGE
+        self.release_url = release_url or GITHUB_RELEASES
         self.published_at = published_at
         self.notes = notes
         self.assets = assets or []
@@ -83,11 +68,11 @@ class UpdateInfo:
 
     @property
     def exe_url(self):
-        return _pick_asset_url(self.assets, ".exe") or EXE_DOWNLOAD_URL
+        return _pick_asset_url(self.assets, ".exe") or f"{GITHUB_RELEASES}/download/{APP_NAME}.exe"
 
     @property
     def checksum_url(self):
-        return _pick_asset_url(self.assets, ".sha256") or CHECKSUM_DOWNLOAD_URL
+        return _pick_asset_url(self.assets, ".sha256") or f"{GITHUB_RELEASES}/download/{APP_NAME}.exe.sha256"
 
     def __repr__(self):
         return (
@@ -148,15 +133,8 @@ def parse_check_time(text):
     return moment
 
 
-def is_check_due(last_check_text, interval_hours=DEFAULT_INTERVAL_HOURS, now=None):
+def is_check_due(last_check_text, interval_hours=24, now=None):
     """Return True when enough time passed since the last recorded check."""
-    try:
-        interval_hours = float(interval_hours)
-    except (TypeError, ValueError):
-        interval_hours = DEFAULT_INTERVAL_HOURS
-    if interval_hours <= 0:
-        return True
-
     last_check = parse_check_time(last_check_text)
     if last_check is None:
         return True
@@ -165,15 +143,19 @@ def is_check_due(last_check_text, interval_hours=DEFAULT_INTERVAL_HOURS, now=Non
     return (reference - last_check).total_seconds() >= interval_hours * 3600
 
 
-def fetch_latest_release(current_version=APP_VERSION, timeout_seconds=CHECK_TIMEOUT_SECONDS):
+def fetch_latest_release(current_version=None, timeout_seconds=30.0):
     """Fetch the latest published release from the GitHub API."""
+
+    if current_version is None:
+        current_version = detect_app_version()
     headers = {
-        "User-Agent": f"PoeditCopilot/{current_version}",
+        "User-Agent": f"{APP_NAME}/{current_version}",
         "Accept": "application/vnd.github+json",
     }
+    api_url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
     try:
         with httpx.Client(timeout=timeout_seconds, follow_redirects=True) as client:
-            response = client.get(LATEST_RELEASE_API, headers=headers)
+            response = client.get(api_url, headers=headers)
     except httpx.HTTPError as error:
         raise UpdateCheckError(f"Network error: {error}") from error
 
@@ -196,7 +178,7 @@ def fetch_latest_release(current_version=APP_VERSION, timeout_seconds=CHECK_TIME
     return UpdateInfo(
         current_version=current_version,
         latest_version=latest_version,
-        release_url=data.get("html_url") or RELEASES_PAGE,
+        release_url=data.get("html_url") or GITHUB_RELEASES,
         published_at=data.get("published_at") or "",
         notes=data.get("body") or "",
         assets=data.get("assets") or [],
@@ -205,13 +187,12 @@ def fetch_latest_release(current_version=APP_VERSION, timeout_seconds=CHECK_TIME
 
 class UpdateCheckWorker(QThread):
     """Background worker so the update check never blocks the UI."""
-
     check_finished = pyqtSignal(object)
     check_failed = pyqtSignal(str)
 
-    def __init__(self, current_version=APP_VERSION, parent=None):
+    def __init__(self, current_version=None, parent=None):
         super().__init__(parent)
-        self.current_version = current_version
+        self.current_version = current_version or detect_app_version()
 
     def run(self):
         try:
@@ -231,8 +212,7 @@ def is_frozen_app():
 
 
 def restart_environment():
-    """Environment for relaunching a frozen app as an independent instance.
-    """
+    """Environment for relaunching a frozen app as an independent instance."""
     env = dict(os.environ)
     for key in list(env):
         if key.startswith("_PYI_") or key == "_MEIPASS2":
@@ -243,12 +223,12 @@ def restart_environment():
 
 def versioned_exe_name(version):
     cleaned = str(version or "").strip().lstrip("vV")
-    return f"{APP_BASENAME}-{cleaned}.exe" if cleaned else f"{APP_BASENAME}.exe"
+    return f"{APP_NAME}-{cleaned}.exe" if cleaned else f"{APP_NAME}.exe"
 
 
 def installed_exe_path(install_dir):
     """Path of the installed build. Always the plain ``PoeditCopilot.exe`` name."""
-    return os.path.join(install_dir, f"{APP_BASENAME}.exe")
+    return os.path.join(install_dir, f"{APP_NAME}.exe")
 
 
 def staged_exe_path(install_dir, version):
@@ -302,11 +282,11 @@ def read_checksum_file(text):
     return ""
 
 
-def fetch_expected_checksum(checksum_url, timeout_seconds=CHECK_TIMEOUT_SECONDS):
+def fetch_expected_checksum(checksum_url, timeout_seconds=30):
     """Fetch the published SHA256 digest for the release asset, or "" when absent."""
     if not checksum_url:
         return ""
-    headers = {"User-Agent": "PoeditCopilot-updater", "Accept": "text/plain,*/*"}
+    headers = {"User-Agent": f"{APP_NAME}-updater", "Accept": "text/plain,*/*"}
     try:
         with httpx.Client(timeout=timeout_seconds, follow_redirects=True) as client:
             response = client.get(checksum_url, headers=headers)
@@ -320,7 +300,7 @@ def fetch_expected_checksum(checksum_url, timeout_seconds=CHECK_TIMEOUT_SECONDS)
 def compute_sha256(path):
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(DOWNLOAD_CHUNK_SIZE), b""):
+        for block in iter(lambda: handle.read(256 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
 
@@ -365,15 +345,15 @@ def stage_update_download(
 
     bytes_written = 0
     try:
-        with httpx.Client(timeout=DOWNLOAD_TIMEOUT, follow_redirects=True) as client:
+        with httpx.Client(timeout=httpx.Timeout(30.0, read=120.0), follow_redirects=True) as client:
             with client.stream("GET", download_url) as response:
                 if response.status_code >= 400:
                     raise UpdateDownloadError(f"Download failed with HTTP {response.status_code}.")
                 total = int(response.headers.get("Content-Length") or 0)
                 with open(part_path, "wb") as handle:
-                    for chunk in response.iter_bytes(DOWNLOAD_CHUNK_SIZE):
+                    for chunk in response.iter_bytes(256 * 1024):
                         if cancel_check is not None and cancel_check():
-                            raise UpdateDownloadError(CANCEL_MESSAGE)
+                            raise UpdateDownloadError("Download cancelled.")
                         if not chunk:
                             continue
                         handle.write(chunk)
@@ -449,7 +429,7 @@ def write_swap_script(staged_path, old_exe_path="", log_path=""):
 
     staged_path = os.path.abspath(staged_path)
     new_exe_path = final_path_from_staged(staged_path)
-    script_path = os.path.join(os.path.dirname(new_exe_path), UPDATE_SCRIPT_NAME)
+    script_path = os.path.join(os.path.dirname(new_exe_path), f"{APP_NAME}-update.ps1")
     pid = os.getpid()
 
     lines = ["$ErrorActionPreference = 'SilentlyContinue'"]
@@ -461,10 +441,10 @@ def write_swap_script(staged_path, old_exe_path="", log_path=""):
         )
     lines.extend(
         [
-            f"$deadline = (Get-Date).AddMinutes(1)",
+            "$deadline = (Get-Date).AddMinutes(1)",
             f"while ((Get-Process -Id {pid} -ErrorAction SilentlyContinue) -and "
             "((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 500 }",
-            f"$moved = $false",
+            "$moved = $false",
             "while (-not $moved -and ((Get-Date) -lt $deadline)) {",
             f"    Move-Item -LiteralPath {_quote_ps(staged_path)} "
             f"-Destination {_quote_ps(new_exe_path)} -Force -ErrorAction SilentlyContinue",
@@ -491,7 +471,7 @@ def write_swap_script(staged_path, old_exe_path="", log_path=""):
             "}",
         ]
     )
-    lines.append(f"Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue")
+    lines.append("Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue")
 
     with open(script_path, "w", encoding="utf-8-sig", newline="") as handle:
         handle.write("\r\n".join(lines) + "\r\n")

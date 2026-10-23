@@ -7,6 +7,20 @@ _openai_clients = {}
 _openai_clients_lock = threading.Lock()
 
 
+class TranslationError(Exception):
+    """Raised when a translation request cannot produce usable text.
+
+    ``retryable`` tells the worker whether sending the same request again can
+    reasonably succeed. Configuration problems (for example an invalid prompt
+    template) are marked as non-retryable so they fail fast instead of
+    repeating the same request several times.
+    """
+
+    def __init__(self, message, retryable=True):
+        super().__init__(message)
+        self.retryable = retryable
+
+
 DEFAULT_PROMPT_TEMPLATE = (
     "You are a professional game localization translator.\n"
     "Translate the following {source_lang} text into {target_lang}.\n"
@@ -222,9 +236,29 @@ def validate_api_settings(settings):
     return False, "The API returned an empty response", ["api_key", "model"]
 
 
+def is_retryable_request_error(error):
+    """Return False for client errors that a plain retry cannot fix."""
+    message = str(error or "")
+    if not message.startswith("HTTP "):
+        return True
+    try:
+        status_code = int(message.split()[1].rstrip(":"))
+    except (IndexError, ValueError):
+        return True
+    if status_code in (408, 409, 425, 429):
+        return True
+    return status_code >= 500
+
+
 def translate_text(text, settings, context_examples=None):
+    """Translate ``text`` and return the AI output.
+
+    Errors are raised as :class:`TranslationError` rather than returned as
+    fake translations, so callers can retry without writing error text into
+    the project.
+    """
     if not text or not text.strip():
-        return ""
+        raise TranslationError("Source text is empty", retryable=False)
 
     try:
         prompt = build_prompt(
@@ -235,7 +269,7 @@ def translate_text(text, settings, context_examples=None):
             context_examples,
         )
     except ValueError as e:
-        return f"[Prompt Error] {str(e)}"
+        raise TranslationError(f"Prompt Error: {str(e)}", retryable=False) from e
 
     try:
         result_text = request_chat_completion(
@@ -246,8 +280,11 @@ def translate_text(text, settings, context_examples=None):
             settings,
         )
     except Exception as e:
-        return f"[Translation Error] {str(e)}"
+        raise TranslationError(
+            f"Translation Error: {str(e)}",
+            retryable=is_retryable_request_error(e),
+        ) from e
 
-    if result_text:
-        return result_text
-    return "[API Error] Empty response"
+    if not result_text or not result_text.strip():
+        raise TranslationError("API Error: Empty response", retryable=True)
+    return result_text

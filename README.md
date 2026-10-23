@@ -6,6 +6,9 @@ A copilot software for editing localized **MO/PO** files.<br>
 It integrates most commonly used functions, and can realize the functions of importing, comparing, editing, and exporting entries.<br>
 In addition, **Poedit Copilot** also provides LLM API to assist in translation.
 
+> [!CAUTION]
+> Automatic update feature has introduced in version 0.11.4. If you are running an older version, please manually download the latest release as soon as possible.
+
 ***
 ## Feature
 - Decode and encode the MO and PO files
@@ -26,8 +29,9 @@ The software will automatically compare the old and new entries and list the sta
 - **Deleted** - Deleted entry
 - **Normal** - No change
 
-If the entry does not need to be modified, click **Pass** button. If you need to make changes, click **Edit** button.
+After AI translation finishes, translated entries are prefixed with `[AI]`. Review the result and click **Pass** (or press **Ctrl+Enter**) to accept it; only the `[AI]` marker is removed and the entry status is kept. If you need to make changes, click **Edit** button. The **Pass** button is available only for entries that have a completed AI translation waiting for review.
 
+- Failed AI requests are retried automatically with a short backoff. If all retries fail, no error text is written into the entry; run AI translation again to retry it.
 - Use the **File >> Save** function to temporarily save the project.
 - Modify the metadata of the translated file in **Translate >> Metadata**.
 - If you need to use the AI translation function, add API key in **Translate >> AI Translate**.

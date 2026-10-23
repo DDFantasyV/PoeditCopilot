@@ -19,7 +19,7 @@ class POManager:
                 'entry_id': idx + 1, 'msgid': entry.msgid, 'is_plural': is_plural,
                 'msgid_plural': entry.msgid_plural if is_plural else '',
                 'new_ru_text': new_ru_text, 'old_ru_text': '', 'status': 'New',
-                'translated_text': '', 'translated_plural': {}
+                'translated_text': '', 'translated_plural': {}, 'reviewed': False
             })
         return len(self.entries)
 
@@ -46,7 +46,8 @@ class POManager:
                 self.entries.append({
                     'entry_id': -1, 'msgid': entry.msgid, 'is_plural': bool(entry.msgid_plural),
                     'msgid_plural': entry.msgid_plural, 'new_ru_text': '', 'old_ru_text': entry.msgstr,
-                    'status': 'Deleted', 'translated_text': '', 'translated_plural': {}
+                    'status': 'Deleted', 'translated_text': '', 'translated_plural': {},
+                    'reviewed': False
                 })
 
     def load_translated_mo(self, path):
@@ -103,3 +104,7 @@ class POManager:
     def load_progress(self, path):
         with open(path, 'rb') as f:
             self.entries = pickle.load(f)
+        # Older saved projects do not have the review flag. Entries that were
+        # already marked as saved are still treated as reviewed by the UI.
+        for entry in self.entries:
+            entry.setdefault('reviewed', False)
