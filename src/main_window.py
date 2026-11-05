@@ -399,6 +399,7 @@ class MainWindow(QMainWindow):
 
         if changed:
             entry['status'] = 'Saved'
+            entry['passed'] = False
             self.refresh_ui()
             for r in range(self.left_table.rowCount()):
                 if self.left_table.item(r, 0).data(Qt.ItemDataRole.UserRole) == real_idx:
@@ -440,6 +441,7 @@ class MainWindow(QMainWindow):
 
             if changed:
                 entry['status'] = 'Saved'
+                entry['passed'] = False
                 count += 1
 
         if count > 0:
@@ -997,7 +999,9 @@ class MainWindow(QMainWindow):
                 trans_txt = item['translated_text']
 
             self._set_item(self.right_table, row, 1, trans_txt, color, real_idx)
-            if st in ['New', 'Modified']:
+            if st == 'Saved':
+                act_txt = "Passed" if item.get('passed') else ""
+            elif st in ['New', 'Modified']:
                 act_txt = "Passed" if self.is_entry_reviewed(item) else "TBD"
             else:
                 act_txt = ""
@@ -1044,7 +1048,13 @@ class MainWindow(QMainWindow):
             }
         else:
             entry['translated_text'] = self.strip_ai_marker(entry.get('translated_text', ''))
+
+        # Accepting an AI translation matches a manual edit: the entry becomes
+        # Saved and gets the Saved color. The Action column additionally keeps
+        # track of the fact that it was accepted through Pass.
         entry['reviewed'] = True
+        entry['passed'] = True
+        entry['status'] = 'Saved'
 
         self.log(f"Passed AI translation [{entry['entry_id']}].")
         self.refresh_ui()
@@ -1071,21 +1081,29 @@ class MainWindow(QMainWindow):
                         new_dict[0] = line
                 entry['translated_plural'] = new_dict
                 entry['status'] = 'Saved'
+                entry['passed'] = False
                 self.refresh_ui()
         else:
             dlg = LargeInputDialog(self, "Edit Translation", "Content:", entry['translated_text'])
             if dlg.exec():
                 entry['translated_text'] = dlg.textValue()
                 entry['status'] = 'Saved'
+                entry['passed'] = False
                 self.refresh_ui()
 
-    def on_ai_finished(self, idx, text_str, text_dict):
+    def on_ai_finished(self, idx, text_str, text_dict, blank_source=False):
         entry = self.po_manager.entries[idx]
         if entry['is_plural']:
             entry['translated_plural'] = text_dict
         else:
             entry['translated_text'] = text_str
+        entry['passed'] = False
         entry['reviewed'] = not self.entry_has_ai_translation(entry)
+        if blank_source:
+            # A blank source has no translatable content and the copied
+            # whitespace is already final, so finalize it like a manual edit.
+            entry['reviewed'] = True
+            entry['status'] = 'Saved'
         self.update_translation_progress()
         if not self.refresh_timer.isActive():
             self.refresh_timer.start()

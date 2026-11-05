@@ -250,15 +250,25 @@ def is_retryable_request_error(error):
     return status_code >= 500
 
 
+def is_blank_text(text):
+    """Return True when ``text`` has no translatable content."""
+    return not str(text or "").strip()
+
+
 def translate_text(text, settings, context_examples=None):
     """Translate ``text`` and return the AI output.
 
-    Errors are raised as :class:`TranslationError` rather than returned as
-    fake translations, so callers can retry without writing error text into
+    Whitespace-only text carries no translatable content (for example a single
+    space used as a separator). It is returned unchanged instead of being sent
+    to the API or reported as an error, so blank entries keep their exact
+    formatting in the target file.
+
+    Other errors are raised as :class:`TranslationError` rather than returned
+    as fake translations, so callers can retry without writing error text into
     the project.
     """
-    if not text or not text.strip():
-        raise TranslationError("Source text is empty", retryable=False)
+    if is_blank_text(text):
+        return str(text or "")
 
     try:
         prompt = build_prompt(

@@ -16,7 +16,7 @@ class TranslationInterrupted(Exception):
 
 
 class TranslatorWorker(QThread):
-    finished = pyqtSignal(int, str, dict)
+    finished = pyqtSignal(int, str, dict, bool)
     process_finished = pyqtSignal()
     log_signal = pyqtSignal(str)
 
@@ -130,7 +130,17 @@ class TranslatorWorker(QThread):
         has_trans = current_trans_str or current_trans_dict
         return (row['status'] == 'New' and not has_trans) or (row['status'] == 'Modified')
 
-    def build_ai_result(self, row, raw_result):
+    def build_ai_result(self, row, raw_result, blank_source=False):
+        if blank_source:
+            # Nothing to translate: keep the source whitespace exactly as it
+            # is and do not add the [AI] marker, so the entry is exported with
+            # the same formatting as the source.
+            if row['is_plural']:
+                log_message = f"Blank source copied (Plural) [{row['entry_id']}]: {raw_result!r}"
+                return "", {0: raw_result}, log_message
+            log_message = f"Blank source copied (Singular) [{row['entry_id']}]: {raw_result!r}"
+            return raw_result, {}, log_message
+
         ai_result = f"[AI] {raw_result}"
         trans_str = ""
         trans_dict = {}
@@ -167,7 +177,9 @@ class TranslatorWorker(QThread):
                     self.ai_settings,
                     context_examples,
                 )
-                if not raw_result or not raw_result.strip():
+                if raw_result is None or (
+                    not str(raw_result).strip() and not api_request.is_blank_text(original_text)
+                ):
                     raise api_request.TranslationError("API Error: Empty response")
                 return raw_result
             except Exception as e:
@@ -206,10 +218,10 @@ class TranslatorWorker(QThread):
                 f"AI translation failed [{row['entry_id']}]: {e}",
             )
 
-    def emit_result(self, index, original_text, trans_str, trans_dict, log_message):
+    def emit_result(self, index, original_text, trans_str, trans_dict, log_message, blank_source=False):
         self.add_context_cache_entry(original_text, trans_str or next(iter(trans_dict.values()), ""))
         self.log_signal.emit(log_message)
-        self.finished.emit(index, trans_str, trans_dict)
+        self.finished.emit(index, trans_str, trans_dict, blank_source)
 
     def run(self):
         self.failed_indices = []
@@ -231,6 +243,15 @@ class TranslatorWorker(QThread):
                     continue
 
                 original_text = row.get('new_ru_text', '') or row['msgid']
+                if api_request.is_blank_text(original_text):
+                    trans_str, trans_dict, log_message = self.build_ai_result(
+                        row, original_text, blank_source=True
+                    )
+                    self.emit_result(
+                        i, original_text, trans_str, trans_dict, log_message, blank_source=True
+                    )
+                    continue
+
                 cached_translation = self.context_cache.get(str(original_text).strip())
                 if self.ai_settings.get("use_context_cache", False) and cached_translation:
                     trans_str, trans_dict, log_message = self.build_ai_result(row, cached_translation)

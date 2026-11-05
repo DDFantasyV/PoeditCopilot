@@ -29,9 +29,10 @@ The software will automatically compare the old and new entries and list the sta
 - **Deleted** - Deleted entry
 - **Normal** - No change
 
-After AI translation finishes, translated entries are prefixed with `[AI]`. Review the result and click **Pass** (or press **Ctrl+Enter**) to accept it; only the `[AI]` marker is removed and the entry status is kept. If you need to make changes, click **Edit** button. The **Pass** button is available only for entries that have a completed AI translation waiting for review.
+After AI translation finishes, translated entries are prefixed with `[AI]`. Review the result and click **Pass** (or press **Ctrl+Enter**) to accept it; accepting finalizes the entry exactly like a manual edit — **Status** becomes `Saved` and its color changes — and the **Action** column additionally shows `Passed`. If you need to make changes, click **Edit** button. The **Pass** button is available only for entries that have a completed AI translation waiting for review.
 
 - Failed AI requests are retried automatically with a short backoff. If all retries fail, no error text is written into the entry; run AI translation again to retry it.
+- Whitespace-only sources (for example a single space) are not sent to the API; the target keeps exactly the same whitespace and the entry is finalized automatically, so formatting entries are never lost.
 - Use the **File >> Save** function to temporarily save the project.
 - Modify the metadata of the translated file in **Translate >> Metadata**.
 - If you need to use the AI translation function, add API key in **Translate >> AI Translate**.
