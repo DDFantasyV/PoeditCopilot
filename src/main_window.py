@@ -951,8 +951,32 @@ class MainWindow(QMainWindow):
                     meta_dict[k.strip()] = v.strip()
 
         try:
+            clean_report = self.po_manager.clean_invisible_characters()
+            total = sum(item['total'] for item in clean_report)
+            if clean_report:
+                self.log(
+                    f"Cleaned {total} invisible character(s) from "
+                    f"{len(clean_report)} entries before export."
+                )
+                for item in clean_report[:20]:
+                    self.log(
+                        f"  [{item['entry_id']}] {item['msgid']}: "
+                        f"{item['summary']} ({', '.join(item['fields'])})"
+                    )
+                if len(clean_report) > 20:
+                    self.log(f"  ... and {len(clean_report) - 20} more entries.")
+
             count = self.po_manager.export_mo(save_path)
-            QMessageBox.information(self, "Completed", f"Export Completed. {count} Total.")
+            if clean_report:
+                self.refresh_ui()
+
+            message = f"Export Completed. {count} Total."
+            if clean_report:
+                message += (
+                    f"\n\nCleaned {total} invisible character(s) from "
+                    f"{len(clean_report)} entries."
+                )
+            QMessageBox.information(self, "Completed", message)
             self.btn_final.setStyleSheet("background-color: rgb(200, 255, 200);")
         except Exception as e:
             self.log(f"Error: {e}")

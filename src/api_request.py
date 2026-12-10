@@ -8,13 +8,7 @@ _openai_clients_lock = threading.Lock()
 
 
 class TranslationError(Exception):
-    """Raised when a translation request cannot produce usable text.
-
-    ``retryable`` tells the worker whether sending the same request again can
-    reasonably succeed. Configuration problems (for example an invalid prompt
-    template) are marked as non-retryable so they fail fast instead of
-    repeating the same request several times.
-    """
+    """Raised when a translation request cannot produce usable text."""
 
     def __init__(self, message, retryable=True):
         super().__init__(message)
@@ -256,17 +250,7 @@ def is_blank_text(text):
 
 
 def translate_text(text, settings, context_examples=None):
-    """Translate ``text`` and return the AI output.
-
-    Whitespace-only text carries no translatable content (for example a single
-    space used as a separator). It is returned unchanged instead of being sent
-    to the API or reported as an error, so blank entries keep their exact
-    formatting in the target file.
-
-    Other errors are raised as :class:`TranslationError` rather than returned
-    as fake translations, so callers can retry without writing error text into
-    the project.
-    """
+    """Translate ``text`` and return the AI output."""
     if is_blank_text(text):
         return str(text or "")
 

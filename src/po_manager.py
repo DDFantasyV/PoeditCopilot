@@ -1,6 +1,8 @@
 import polib
 import pickle
 
+from text_sanitizer import clean_invisible, count_removed, describe_counts
+
 
 class POManager:
     def __init__(self):
@@ -67,6 +69,51 @@ class POManager:
                     item['translated_text'] = target_entry.msgstr
                 count += 1
         return count
+
+    def clean_invisible_characters(self):
+        """Strip invisible formatting characters from translated text."""
+
+        report = []
+        for item in self.entries:
+            if item.get('status') == 'Deleted':
+                continue
+
+            removed = []
+            fields = []
+
+            cleaned, hits = clean_invisible(item.get('translated_text', ''))
+            if hits:
+                item['translated_text'] = cleaned
+                removed.extend(hits)
+                fields.append('translated_text')
+
+            plural = item.get('translated_plural') or {}
+            if plural:
+                cleaned_plural = {}
+                plural_hits = []
+                for key, value in plural.items():
+                    cleaned, hits = clean_invisible(value)
+                    cleaned_plural[key] = cleaned
+                    if hits:
+                        plural_hits.extend(hits)
+                        fields.append(f'translated_plural[{key}]')
+                if plural_hits:
+                    item['translated_plural'] = cleaned_plural
+                    removed.extend(plural_hits)
+
+            if not removed:
+                continue
+
+            counts = count_removed(removed)
+            report.append({
+                'entry_id': item.get('entry_id'),
+                'msgid': item.get('msgid'),
+                'fields': fields,
+                'counts': counts,
+                'summary': describe_counts(counts),
+                'total': len(removed),
+            })
+        return report
 
     def export_mo(self, save_path, metadata_dict=None):
         new_po = polib.POFile(wrapwidth=0)

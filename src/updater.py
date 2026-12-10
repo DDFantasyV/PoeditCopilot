@@ -16,6 +16,7 @@ STAGED_EXE_SUFFIX = ".new"
 
 def detect_app_version():
     """Version of the running build: the bundled ``version`` module, else the EXE name."""
+
     try:
         from version import __version__ as version
         return str(version)
@@ -83,6 +84,7 @@ class UpdateInfo:
 
 def parse_version(text):
     """Convert a version string into a comparable tuple, or None if unparsable."""
+
     value = str(text or "").strip().lstrip("vV")
     if not value:
         return None
@@ -106,6 +108,7 @@ def parse_version(text):
 
 def is_newer_version(latest, current):
     """Return True only when both versions parse and ``latest`` is greater."""
+
     latest_tuple = parse_version(latest)
     current_tuple = parse_version(current)
     if latest_tuple is None or current_tuple is None:
@@ -135,6 +138,7 @@ def parse_check_time(text):
 
 def is_check_due(last_check_text, interval_hours=24, now=None):
     """Return True when enough time passed since the last recorded check."""
+
     last_check = parse_check_time(last_check_text)
     if last_check is None:
         return True
@@ -187,6 +191,7 @@ def fetch_latest_release(current_version=None, timeout_seconds=30.0):
 
 class UpdateCheckWorker(QThread):
     """Background worker so the update check never blocks the UI."""
+
     check_finished = pyqtSignal(object)
     check_failed = pyqtSignal(str)
 
@@ -208,11 +213,13 @@ class UpdateCheckWorker(QThread):
 
 def is_frozen_app():
     """Return True when running from a frozen (PyInstaller) executable."""
+
     return bool(getattr(sys, "frozen", False))
 
 
 def restart_environment():
     """Environment for relaunching a frozen app as an independent instance."""
+
     env = dict(os.environ)
     for key in list(env):
         if key.startswith("_PYI_") or key == "_MEIPASS2":
@@ -228,16 +235,19 @@ def versioned_exe_name(version):
 
 def installed_exe_path(install_dir):
     """Path of the installed build. Always the plain ``PoeditCopilot.exe`` name."""
+
     return os.path.join(install_dir, f"{APP_NAME}.exe")
 
 
 def staged_exe_path(install_dir, version):
     """Staging path for a downloaded build; keeps the version only while pending."""
+
     return os.path.join(install_dir, versioned_exe_name(version)) + STAGED_EXE_SUFFIX
 
 
 def final_path_from_staged(staged_path):
     """The installed path a staged build is moved to (the plain ``PoeditCopilot.exe``)."""
+
     if not str(staged_path).endswith(STAGED_EXE_SUFFIX):
         raise ValueError(f"Staged path must end with {STAGED_EXE_SUFFIX!r}: {staged_path}")
     return installed_exe_path(os.path.dirname(str(staged_path)))
@@ -245,6 +255,7 @@ def final_path_from_staged(staged_path):
 
 def find_staged_update(install_dir, current_version):
     """Return ``(version, staged_path)`` for any staged build newer than ``current_version``."""
+
     if not os.path.isdir(install_dir):
         return None
 
@@ -275,6 +286,7 @@ def find_staged_update(install_dir, current_version):
 
 def read_checksum_file(text):
     """Extract the first SHA256 hex digest from a checksum file's contents."""
+
     for token in str(text or "").split():
         candidate = token.strip().lower()
         if len(candidate) == 64 and all(char in "0123456789abcdef" for char in candidate):
@@ -284,6 +296,7 @@ def read_checksum_file(text):
 
 def fetch_expected_checksum(checksum_url, timeout_seconds=30):
     """Fetch the published SHA256 digest for the release asset, or "" when absent."""
+
     if not checksum_url:
         return ""
     headers = {"User-Agent": f"{APP_NAME}-updater", "Accept": "text/plain,*/*"}
@@ -314,6 +327,7 @@ def _safe_remove(path):
 
 def _quote_ps(value):
     """Wrap a value as a PowerShell single-quoted literal."""
+
     return "'" + str(value).replace("'", "''") + "'"
 
 
@@ -325,12 +339,6 @@ def stage_update_download(
     progress_callback=None,
     cancel_check=None,
 ):
-    """Download a release asset to ``staged_path`` (a ``<name>.exe.new`` path).
-
-    Streams to a temporary ``.part`` file, verifies the checksum when one is
-    available, then atomically renames it into place. Raises
-    ``UpdateDownloadError`` on failure or cancellation and returns ``staged_path``.
-    """
     staged_path = os.path.abspath(staged_path)
     part_path = staged_path + ".part"
     directory = os.path.dirname(staged_path)
@@ -480,6 +488,7 @@ def write_swap_script(staged_path, old_exe_path="", log_path=""):
 
 def launch_swap_script(script_path):
     """Launch the swap helper fully hidden so it can run after this process exits."""
+
     powershell = (
         os.path.join(
             os.environ.get("SystemRoot", r"C:\Windows"),
